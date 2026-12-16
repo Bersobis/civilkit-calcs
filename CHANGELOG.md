@@ -11,12 +11,22 @@ under "Crates" at the end, on plain 0.x semver, and are tagged `<crate-name>-v<v
 
 ## [Unreleased]
 
+## [26.12.1] - 2026-12-16
+
 ### Added
-- **Desktop app** - CivilKit Calcs as a program for Windows, macOS and Linux (`desktop/`, Tauri 2). It is the same app as in the browser, with the engine on the computer: Open and Save use the system's dialogs and save in place, recent files reopen from disk, files a worksheet writes (`#write`, `#append`) go next to it, exports ask where to save, links open in the system browser, and the window asks before it closes with unsaved changes. Double-clicking a `.cpd` or `.sheet` file opens it. Installers are built by `.github/workflows/desktop.yml`; they are not code-signed yet.
+- **Add a folder to the library** - File > Add a folder to the library (or drop a folder on the page) puts all the files of a folder into the library with their folders, so `#include` and `#read` find them by relative path or by name. It works in every browser, the installed web app and the desktop app. Hidden files and `node_modules` are left out, and a folder is limited to 3000 files, 25 MB a file and 200 MB in all.
+- **A list of all tabs** - When the tabs do not fit, a button at the left edge of the tab strip lists every tab. The mouse wheel now scrolls the strip sideways, and the active tab is scrolled into view when it changes.
+- **The interface in nine languages** - Settings > Language offers English, Spanish, Portuguese (Brazil), French, German, Chinese (Simplified), Swedish, Thai and Hebrew (which reads right to left). The translations are machine drafts and welcome corrections. Spreadsheet import messages, time-out messages, embedded sheets and the editor's menu labels are translated too.
+- **Download page and a page for the free MATLAB engine** - Downloads for Windows, macOS and Linux with the installer for your system picked first, and a landing page for `#matlab` blocks.
+
+### Fixed
+- **`#include` with a path from another computer** - `#include D:\Work\Examples\lib.cpd` found nothing in the web app, which cannot read a disk path. The path is now matched by its trailing segments against the files you added (a file, or a folder through Add a folder), in the engine and in the editor's checks, and a path that fits two files is never guessed. A missing include now names the file and says what to do.
+- **A document that stops at `#input` or `#pause`** - It resumes past the stop when the input is filled in, instead of stopping again.
 
 ## [26.11.4] - 2026-11-16
 
 ### Added
+- **Desktop app** - CivilKit Calcs as a program for Windows, macOS and Linux (`desktop/`, Tauri 2). It is the same app as in the browser, with the engine on the computer: Open and Save use the system's dialogs and save in place, recent files reopen from disk, files a worksheet writes (`#write`, `#append`) go next to it, exports ask where to save, links open in the system browser, and the window asks before it closes with unsaved changes. Double-clicking a `.cpd` or `.sheet` file opens it. Installers are built by `.github/workflows/desktop.yml`; they are not code-signed yet.
 - **Four Cookbook pages on the web** - PID controller design, digital filter design, robot arm kinematics and an RSA worked example each have a page under Calculators and guides, with the numbers from a real run of the sheet, a live embed and a link that opens the sheet. They are listed on the hub, in the sitemap and on the embed page.
 - **Seven new guide pages** - Language rules (lines, brackets, precedence, number limits, rounding and format), Keyword arguments, Numerical methods (`$Root`, `$Inf`, `$Sup`, `$Area`, `$Slope`, `$Derivative`, `$Sum`, `$Product`, `$Repeat`, `$While`), Metadata comments, Linter messages (every code with its message and fix), HTML and styling in a worksheet (the report classes), and High-performance vectors and matrices. Every example on them is run by the guide check.
 - **Do not ask again for Python** - The question "This worksheet runs Python code" has a box, Do not ask again on this device. Tick it with Run Python and worksheets run their Python without the question. Settings has a new Python section with a button, Ask again before running Python, that brings the question back.
