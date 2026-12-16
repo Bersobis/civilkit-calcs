@@ -62,8 +62,22 @@ impl MemoryFiles {
 }
 
 impl IncludeProvider for MemoryFiles {
+    /// The file at `full_path`; failing that, the one added file whose path ends the same way (a path from
+    /// another machine, as the engine reads it: see `find_file_key` in calcpad-wasm), none when two fit equally.
     fn read_file(&self, full_path: &str) -> Option<String> {
-        self.files.get(&normalize_path(full_path)).cloned()
+        let key = normalize_path(full_path);
+        if let Some(f) = self.files.get(&key) {
+            return Some(f.clone());
+        }
+        let parts: Vec<&str> = key.split('/').filter(|p| !p.is_empty()).collect();
+        for i in 0..parts.len() {
+            let tail = format!("/{}", parts[i..].join("/")).to_lowercase();
+            let mut hit = self.files.iter().filter(|(k, _)| k.to_lowercase().ends_with(&tail));
+            if let (Some((_, one)), None) = (hit.next(), hit.next()) {
+                return Some(one.clone());
+            }
+        }
+        None
     }
     fn directory_exists(&self, full_path: &str) -> bool {
         let prefix = format!("{}/", normalize_path(full_path).trim_end_matches('/'));

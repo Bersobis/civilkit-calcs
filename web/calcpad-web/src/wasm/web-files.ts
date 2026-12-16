@@ -131,6 +131,54 @@ function pickWithInput(accept: string, multiple: boolean): Promise<File[]> {
     });
 }
 
+/** A file of a folder the user added, with its path below that folder (the folder's own name first). */
+type FolderFile = { path: string; file: File };
+
+const FOLDER_MAX_FILES = 3000;
+const FOLDER_MAX_FILE_BYTES = 25 * 1024 * 1024;
+const FOLDER_MAX_BYTES = 200 * 1024 * 1024;
+/** Hidden files and folders, and tool folders, are not worksheets' data. */
+const FOLDER_SKIP = /(^|\/)(\.[^/]*|node_modules)(\/|$)/;
+
+/** A folder picked with `<input webkitdirectory>`: works in every browser, the installed web app and the desktop app. */
+function pickFolderWithInput(): Promise<FolderFile[]> {
+    return new Promise(resolve => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.multiple = true;
+        input.setAttribute('webkitdirectory', '');
+        input.style.display = 'none';
+        input.onchange = () => {
+            resolve(Array.from(input.files ?? []).map(file => ({ path: file.webkitRelativePath || file.name, file })));
+            input.remove();
+        };
+        input.addEventListener('cancel', () => {
+            resolve([]);
+            input.remove();
+        });
+        document.body.appendChild(input);
+        input.click();
+    });
+}
+
+/** Every file below a dropped folder (a FileSystemEntry), paths starting with the folder's name. */
+async function walkEntry(entry: FileSystemEntry, out: FolderFile[], prefix = ''): Promise<void> {
+    if (out.length > FOLDER_MAX_FILES) return;
+    if (entry.isFile) {
+        const file = await new Promise<File | null>(r => (entry as FileSystemFileEntry).file(f => r(f), () => r(null)));
+        if (file) out.push({ path: prefix + entry.name, file });
+        return;
+    }
+    if (!entry.isDirectory) return;
+    const reader = (entry as FileSystemDirectoryEntry).createReader();
+    for (;;) {
+        // readEntries returns at most about a hundred at a time; an empty answer ends the list.
+        const batch = await new Promise<FileSystemEntry[]>(r => reader.readEntries(e => r(e), () => r([])));
+        if (!batch.length) break;
+        for (const e of batch) await walkEntry(e, out, `${prefix}${entry.name}/`);
+    }
+}
+
 export class WebFiles {
     private handles = new Map<string, Handle>();
     private menu: HTMLDivElement | null = null;
@@ -157,6 +205,12 @@ export class WebFiles {
             if (!e.dataTransfer?.files.length) return;
             e.preventDefault();
             e.stopPropagation();
+            // The entries must be taken now: the browser empties the drop's item list once this handler returns.
+            const entries = Array.from(e.dataTransfer.items ?? []).map(i => i.webkitGetAsEntry?.() ?? null);
+            if (entries.some(en => en?.isDirectory)) {
+                void this.openDropped(entries.filter((en): en is FileSystemEntry => !!en));
+                return;
+            }
             void this.openFiles(Array.from(e.dataTransfer.files).map(f => ({ file: f })));
         }, true);
     }
@@ -311,6 +365,41 @@ export class WebFiles {
         const { name, zip } = buildCpz({ title, worksheet: text, sheet: /\.sheet$/i.test(tab.filePath ?? '') || isSheetText(text), library: this.o.library });
         download(`${name}.cpz`, zip as BlobPart, 'application/zip');
         this.o.log('info', t('files.bundle.saved', { name }));
+    }
+
+    /** A drop that holds folders: each folder goes into the library whole, loose files open as usual. */
+    private async openDropped(entries: FileSystemEntry[]): Promise<void> {
+        const loose: { file: File }[] = [];
+        const folderFiles: FolderFile[] = [];
+        for (const en of entries) {
+            if (en.isDirectory) await walkEntry(en, folderFiles);
+            else await new Promise<void>(r => (en as FileSystemFileEntry).file(f => { loose.push({ file: f }); r(); }, () => r()));
+        }
+        if (folderFiles.length) await this.addFolderFiles(folderFiles);
+        if (loose.length) await this.openFiles(loose);
+    }
+
+    /** File > Add a folder to the library: the folder's files keep their places, so `#include` finds them by relative path or by name. */
+    async addFolderToLibrary(): Promise<void> {
+        await this.addFolderFiles(await pickFolderWithInput());
+    }
+
+    private async addFolderFiles(found: FolderFile[]): Promise<void> {
+        if (!found.length) return;
+        const folder = found[0].path.split('/')[0];
+        const keep: FolderFile[] = [];
+        let total = 0;
+        let left = 0;
+        for (const f of found) {
+            if (FOLDER_SKIP.test(f.path)) continue;
+            if (keep.length >= FOLDER_MAX_FILES || f.file.size > FOLDER_MAX_FILE_BYTES || total + f.file.size > FOLDER_MAX_BYTES) { left++; continue; }
+            total += f.file.size;
+            keep.push(f);
+        }
+        const data = await Promise.all(keep.map(async f => ({ path: libraryPath(f.path), data: new Uint8Array(await f.file.arrayBuffer()) })));
+        await this.o.library.putMany(data);
+        this.o.log('info', t('files.folder.added', { folder, count: data.length }));
+        if (left) this.o.log('info', t('files.folder.left', { count: left }));
     }
 
     async addToLibrary(): Promise<void> {
@@ -599,6 +688,7 @@ body{display:flex;flex-direction:column}
             row.append(open, x);
         }
         item(t('files.menu.addFiles'), () => void this.addToLibrary());
+        item(t('files.menu.addFolder'), () => void this.addFolderToLibrary());
         document.body.appendChild(menu);
         if (anchor) {
             const r = anchor.getBoundingClientRect();

@@ -25,6 +25,10 @@ pub trait FileProvider {
     fn expand_environment_variables(&self, s: &str) -> String {
         s.to_string()
     }
+    /// Said after "File not found" when a host cannot read the disk (the browser build): what to do about it.
+    fn not_found_hint(&self) -> &str {
+        ""
+    }
 }
 
 #[derive(Clone)]
@@ -438,7 +442,14 @@ impl<'a> MacroParser<'a> {
                 self.source_file_path = saved;
                 return Ok(());
             }
-            self.append_error(st, line_content, messages::File_not_found, add_line_numbers);
+            let hint = self.files.not_found_hint();
+            let msg = format!(
+                "{}{}{}",
+                fmt(messages::File_not_found_0, &[&raw_file_name]),
+                if hint.is_empty() { "" } else { " " },
+                hint
+            );
+            self.append_error(st, line_content, &msg, add_line_numbers);
             Ok(())
         })();
         self.include_stack.remove(&resolved);

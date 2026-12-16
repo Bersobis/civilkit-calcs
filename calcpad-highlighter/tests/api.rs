@@ -69,6 +69,18 @@ fn includes_resolve_from_the_in_memory_files() {
 }
 
 #[test]
+fn an_include_by_a_path_from_another_machine_finds_the_added_file() {
+    let mut files = MemoryFiles::new();
+    files.set("/Demos/lib.cpd", "k = 5\n");
+    let req = json!({ "content": "#include D:\\Work\\Examples\\Demos\\LIB.cpd\nr = k*2" });
+    assert_eq!(call(api::lint, &files, req)["errorCount"], 0);
+    // Two files that fit equally are not guessed between.
+    files.set("/Other/lib.cpd", "k = 9\n");
+    let req = json!({ "content": "#include D:\\Work\\lib.cpd\nr = k*2" });
+    assert!(call(api::lint, &files, req)["errorCount"].as_i64().unwrap() > 0);
+}
+
+#[test]
 fn definitions_lists_every_kind() {
     let v = call(
         api::definitions,

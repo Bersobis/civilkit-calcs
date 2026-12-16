@@ -41,7 +41,21 @@
               role="tablist"
               :ref="el => setTabStripRef(group.id, el)"
               @contextmenu.prevent
+              @wheel="onTabStripWheel"
             >
+              <!-- Only once the tabs overflow: a list of every tab, for the ones scrolled out of sight. Sticky, so it stays at the left edge. -->
+              <button
+                v-if="tabStripOverflowIds.has(group.id)"
+                class="tab-list-btn"
+                :class="{ active: tabListMenu?.groupId === group.id }"
+                :title="t('app.tabs.list')"
+                :aria-label="t('app.tabs.list')"
+                aria-haspopup="menu"
+                @mousedown.stop
+                @click.stop="onTabListButton($event, group.id)"
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg>
+              </button>
               <div
                 v-for="tab in group.tabs"
                 :key="tab.id"
@@ -162,6 +176,26 @@
             Copy relative path
           </button>
         </template>
+      </div>
+
+      <!-- Every tab of a strip that overflows; picking one shows it. -->
+      <div
+        v-if="tabListMenu"
+        class="tab-context-menu tab-list-menu"
+        role="menu"
+        :style="{ left: tabListMenu.x + 'px', top: tabListMenu.y + 'px' }"
+        @mousedown.stop
+        @click.stop
+      >
+        <button
+          v-for="tab in groups.find(g => g.id === tabListMenu!.groupId)?.tabs ?? []"
+          :key="tab.id"
+          class="tab-context-item"
+          :class="{ active: tab.isActive }"
+          role="menuitem"
+          :title="tab.filePath || tab.title"
+          @click="onTabListPick(tabListMenu!.groupId, tab.id)"
+        >{{ tab.dirty ? '● ' : '' }}{{ tab.title }}</button>
       </div>
 
       <!-- Problems context menu; replaces the broken default WebView menu. -->
@@ -1635,6 +1669,52 @@ function closeTabContextMenu(): void {
   tabContextMenu.value = null
 }
 
+// A strip with more tabs than fit scrolls sideways. The wheel scrolls it (a mouse has no sideways wheel), the
+// active tab is brought into view when it changes, and a button lists every tab.
+const tabListMenu = ref<{ x: number; y: number; groupId: string } | null>(null)
+
+function onTabStripWheel(e: WheelEvent): void {
+  const el = e.currentTarget as HTMLElement
+  if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
+  el.scrollLeft += e.deltaY
+  e.preventDefault()
+}
+
+function scrollActiveTabIntoView(groupId: string): void {
+  void nextTick(() => {
+    const active = tabStripEls.get(groupId)?.querySelector<HTMLElement>('.tab.active')
+    active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
+}
+
+function onTabListButton(e: MouseEvent, groupId: string): void {
+  if (tabListMenu.value?.groupId === groupId) {
+    tabListMenu.value = null
+    return
+  }
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  tabListMenu.value = { x: Math.max(4, Math.min(r.left, window.innerWidth - 260)), y: r.bottom, groupId }
+}
+
+function onTabListPick(groupId: string, id: string): void {
+  tabListMenu.value = null
+  onTabClick(groupId, id)
+  scrollActiveTabIntoView(groupId)
+}
+
+const tabsSeen = new Map<string, string>()
+watch(
+  () => groups.value.map(g => `${g.id}:${g.tabs.length}:${g.tabs.find(tab => tab.isActive)?.id ?? ''}`).join('|'),
+  () => {
+    for (const g of groups.value) {
+      const state = `${g.tabs.length}:${g.tabs.find(tab => tab.isActive)?.id ?? ''}`
+      if (tabsSeen.get(g.id) === state) continue
+      tabsSeen.set(g.id, state)
+      scrollActiveTabIntoView(g.id)
+    }
+  },
+)
+
 function onContextClose(): void {
   const m = tabContextMenu.value
   if (!m) return
@@ -1934,6 +2014,7 @@ function onPreviewFindResult(groupId: string, total: number, current: number): v
 function onDocumentInteractionForTabMenu(e: MouseEvent | KeyboardEvent): void {
   if (e instanceof KeyboardEvent && e.key !== 'Escape') return
   closeTabContextMenu()
+  tabListMenu.value = null
   closeProblemsContextMenu()
   closeOutputContextMenu()
   closePreviewContextMenu()

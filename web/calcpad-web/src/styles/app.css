@@ -419,6 +419,59 @@ select option {
     pointer-events: none;
 }
 
+/* The list of every tab, at the strip's left edge while the tabs overflow. Sticky, so it stays in view as the strip scrolls. */
+.tab-list-btn {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    flex-shrink: 0;
+    height: 30px;
+    padding: 0;
+    background: var(--vscode-editorGroupHeader-tabsBackground, #252526);
+    color: var(--vscode-tab-inactiveForeground, #969696);
+    border: none;
+    border-right: 1px solid var(--vscode-tab-border, #252526);
+    cursor: pointer;
+}
+
+.tab-list-btn svg {
+    width: 14px;
+    height: 14px;
+}
+
+.tab-list-btn:hover,
+.tab-list-btn.active {
+    background: var(--vscode-tab-hoverBackground, #2a2d2e);
+    color: var(--vscode-tab-hoverForeground, #ffffff);
+}
+
+/* A tab scrolled into view stays clear of the list button at the left and the sticky actions at the right. */
+.tab-strip {
+    scroll-padding-left: 30px;
+    scroll-padding-right: 110px;
+}
+
+.tab-list-menu {
+    max-height: 60vh;
+    overflow-y: auto;
+    min-width: 220px;
+    max-width: 320px;
+}
+
+.tab-list-menu .tab-context-item {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tab-list-menu .tab-context-item.active {
+    font-weight: 600;
+}
+
 .tab-new {
     display: inline-flex;
     align-items: center;

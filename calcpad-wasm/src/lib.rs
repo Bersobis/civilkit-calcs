@@ -823,6 +823,33 @@ fn is_ui_overrides_comment_start(line: &str) -> bool {
     (t.starts_with('\'') || t.starts_with('"')) && t.contains("<!--") && t.contains("uiOverrides")
 }
 
+/// The library file a path names. An exact match wins. Otherwise a path from another machine
+/// (`D:\\Work\\Demos\\lib.cpd`, `/home/ann/calcs/lib.cpd`) is matched by its trailing segments, longest first,
+/// ignoring case, as long as exactly one file fits: the page cannot read a disk path, so the file
+/// the user added (by name, or inside a folder) stands in for it. Two files that fit equally
+/// leave the path unresolved, so a wrong file is never picked silently.
+fn find_file_key(path: &str) -> Option<String> {
+    let key = normalize(path);
+    FILES.with(|f| {
+        let f = f.borrow();
+        if f.contains_key(&key) {
+            return Some(key);
+        }
+        let parts: Vec<&str> = key.split('/').filter(|p| !p.is_empty()).collect();
+        for i in 0..parts.len() {
+            let tail = format!("/{}", parts[i..].join("/")).to_lowercase();
+            let mut hit = f.keys().filter(|k| {
+                let k = k.to_lowercase();
+                k == tail || k.ends_with(&tail)
+            });
+            if let (Some(one), None) = (hit.next(), hit.next()) {
+                return Some(one.clone());
+            }
+        }
+        None
+    })
+}
+
 struct MemFiles;
 
 impl FileProvider for MemFiles {
@@ -838,7 +865,11 @@ impl FileProvider for MemFiles {
     }
 
     fn exists(&self, path: &str) -> bool {
-        FILES.with(|f| f.borrow().contains_key(&normalize(path)))
+        find_file_key(path).is_some()
+    }
+
+    fn not_found_hint(&self) -> &str {
+        "This page cannot read files from your disk: add the file or its folder to the library (File menu), then include it by name."
     }
 
     fn directory_name(&self, path: &str) -> Option<String> {
@@ -848,7 +879,7 @@ impl FileProvider for MemFiles {
     }
 
     fn include(&self, path: &str, _fields: Option<VecDeque<String>>) -> CResult<String> {
-        let content = FILES.with(|f| f.borrow().get(&normalize(path)).cloned());
+        let content = find_file_key(path).and_then(|k| FILES.with(|f| f.borrow().get(&k).cloned()));
         Ok(match content {
             Some(c) => {
                 let text = String::from_utf8_lossy(&c);
@@ -872,7 +903,7 @@ impl DataFiles for MemDataFiles {
     }
 
     fn read(&self, full_path: &str) -> Option<Vec<u8>> {
-        FILES.with(|f| f.borrow().get(&normalize(full_path)).cloned())
+        find_file_key(full_path).and_then(|k| FILES.with(|f| f.borrow().get(&k).cloned()))
     }
 
     /// The root always exists; a folder exists while it holds a file.
@@ -1061,6 +1092,25 @@ mod tests {
         assert!(v["html"].as_str().unwrap().contains("= 10"));
         // Gone afterwards.
         let v: Json = serde_json::from_str(&convert(r##"{"content":"#include lib.cpd\nk*2"}"##, false)).unwrap();
+        assert!(!v["errors"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_path_from_another_machine_finds_the_added_file() {
+        let lib = base64_encode(b"k = 5\n");
+        let req = format!(
+            r##"{{"content":"#include D:\\Work\\Demos\\Lib.cpd\nk*2","extraFiles":{{"/lib.cpd":"{}"}}}}"##,
+            lib
+        );
+        let v: Json = serde_json::from_str(&convert(&req, false)).unwrap();
+        assert_eq!(v["errors"].as_array().unwrap().len(), 0, "{}", v["errors"]);
+        assert!(v["html"].as_str().unwrap().contains("= 10"));
+        // Two files that fit equally are not guessed between.
+        let two = format!(
+            r##"{{"content":"#include D:\\x\\lib.cpd\nk*2","extraFiles":{{"/a/lib.cpd":"{0}","/b/lib.cpd":"{0}"}}}}"##,
+            lib
+        );
+        let v: Json = serde_json::from_str(&convert(&two, false)).unwrap();
         assert!(!v["errors"].as_array().unwrap().is_empty());
     }
 }
